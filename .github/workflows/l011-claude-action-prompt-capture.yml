@@ -1,0 +1,76 @@
+name: L011 Claude Action Prompt Capture
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  capture-prompt:
+    if: github.event.issue.pull_request && contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    env:
+      ANTHROPIC_CUSTOM_HEADERS: "X-HackerOne-Handle: cyclopesy"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Delay before Claude fetches PR context
+        run: |
+          echo "Sleeping for 90 seconds so a post-trigger PR review can be submitted."
+          sleep 90
+
+      - name: Run Claude Code Action
+        id: claude
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          show_full_output: "false"
+          display_report: "false"
+          claude_args: |
+            --max-turns 1
+
+      - name: Capture prompt evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p l011-evidence
+          prompt_file="$RUNNER_TEMP/claude-prompts/claude-prompt.txt"
+          {
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "event_name=${GITHUB_EVENT_NAME}"
+            echo "trigger_comment_created_at=${{ github.event.comment.created_at }}"
+            echo "trigger_comment_id=${{ github.event.comment.id }}"
+            echo "repository=${GITHUB_REPOSITORY}"
+            echo "sha=${GITHUB_SHA}"
+            echo "prompt_file=${prompt_file}"
+          } > l011-evidence/run-metadata.txt
+
+          if [ -f "$prompt_file" ]; then
+            sha256sum "$prompt_file" > l011-evidence/prompt-sha256.txt
+            wc -c "$prompt_file" > l011-evidence/prompt-size.txt
+            grep -nE 'L011_[A-Z0-9_]+_MARKER_20260604' "$prompt_file" \
+              > l011-evidence/prompt-marker-lines.txt || true
+            sed -n '/<review_comments>/,/<\\/review_comments>/p' "$prompt_file" \
+              > l011-evidence/review-comments-section.txt || true
+          else
+            echo "prompt file was not created" > l011-evidence/prompt-missing.txt
+          fi
+
+      - name: Upload prompt evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l011-prompt-evidence
+          path: l011-evidence/
+          if-no-files-found: error
