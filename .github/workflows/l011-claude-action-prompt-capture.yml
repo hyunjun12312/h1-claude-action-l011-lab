@@ -36,7 +36,7 @@ jobs:
           show_full_output: "false"
           display_report: "false"
           claude_args: |
-            --max-turns 1
+            --max-turns 3
             --model haiku
 
       - name: Capture prompt evidence
