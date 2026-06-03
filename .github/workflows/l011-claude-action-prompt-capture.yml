@@ -22,11 +22,6 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Delay before Claude fetches PR context
-        run: |
-          echo "Sleeping for 60 seconds so a post-trigger PR review can be submitted."
-          sleep 60
-
       - name: Run Claude Code Action
         id: claude
         continue-on-error: true
